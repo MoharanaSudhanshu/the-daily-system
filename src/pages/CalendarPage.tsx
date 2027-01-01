@@ -1,59 +1,108 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  addMonths,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
   format,
-  isSameDay,
-  isSameMonth,
   startOfMonth,
+  endOfMonth,
   startOfWeek,
+  endOfWeek,
+  eachDayOfInterval,
+  isSameMonth,
+  isSameDay,
+  addMonths,
   subMonths,
 } from 'date-fns';
 import {
+  Plus,
   ChevronLeft,
   ChevronRight,
-  Download,
-  Plus,
   Search,
-  Trash2,
+  Download,
   X,
+  Trash2,
+  MapPin,
+  Repeat,
+  Sparkles,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
-import { CalendarEvent } from '@/types/calendar';
-import { Priority } from '@/types/database';
-import { exportEventsToIcs } from '@/lib/ics';
 
-const COLORS = ['#A3B18A', '#588157', '#344E41', '#D4A373', '#DAD7CD', '#6B8F71'];
+export type EventCategory =
+  | 'personal'
+  | 'festival'
+  | 'holiday'
+  | 'birthday'
+  | 'study'
+  | 'work';
+
+interface CalendarEvent {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  event_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  color: string;
+  is_all_day: boolean;
+  category: EventCategory;
+  location: string | null;
+  recurrence: string;
+}
+
+const CATEGORIES: { id: EventCategory; label: string; emoji: string; defaultColor: string }[] = [
+  { id: 'personal', label: 'Personal', emoji: '📌', defaultColor: '#344e41' },
+  { id: 'festival', label: 'Festival', emoji: '🪔', defaultColor: '#d97706' },
+  { id: 'holiday', label: 'Holiday', emoji: '🎉', defaultColor: '#0284c7' },
+  { id: 'birthday', label: 'Birthday', emoji: '🎂', defaultColor: '#db2777' },
+  { id: 'study', label: 'Study', emoji: '📚', defaultColor: '#7c3aed' },
+  { id: 'work', label: 'Work', emoji: '💼', defaultColor: '#059669' },
+];
+
+const COLORS = ['#a3b18a', '#3f704d', '#244134', '#d99b52', '#e6dfc8', '#5c8d73', '#d97706', '#0284c7', '#7c3aed'];
+
+const SAMPLE_2027_FESTIVALS = [
+  { title: "New Year's Day", event_date: '2027-01-01', category: 'holiday' as EventCategory, color: '#0284c7' },
+  { title: 'Makar Sankranti', event_date: '2027-01-14', category: 'festival' as EventCategory, color: '#d97706' },
+  { title: 'Republic Day', event_date: '2027-01-26', category: 'holiday' as EventCategory, color: '#0284c7' },
+  { title: 'Holi', event_date: '2027-03-22', category: 'festival' as EventCategory, color: '#d97706' },
+  { title: 'Utkal Dibasa', event_date: '2027-04-01', category: 'festival' as EventCategory, color: '#d97706' },
+  { title: 'Rath Yatra', event_date: '2027-07-05', category: 'festival' as EventCategory, color: '#d97706' },
+  { title: 'Independence Day', event_date: '2027-08-15', category: 'holiday' as EventCategory, color: '#0284c7' },
+  { title: 'Diwali', event_date: '2027-10-29', category: 'festival' as EventCategory, color: '#d97706' },
+];
 
 export function CalendarPage() {
   const { user } = useAuth();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [search, setSearch] = useState('');
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [activeCategory, setActiveCategory] = useState<'all' | EventCategory>('all');
   const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const [form, setForm] = useState({
-    title: '',
-    description: '',
-    date: format(new Date(), 'yyyy-MM-dd'),
-    startTime: '09:00',
-    endTime: '10:00',
-    color: '#A3B18A',
-    priority: 'medium' as Priority,
-  });
+  // Form state
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [eventDate, setEventDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [isAllDay, setIsAllDay] = useState(false);
+  const [startTime, setStartTime] = useState('09:00');
+  const [endTime, setEndTime] = useState('10:00');
+  const [category, setCategory] = useState<EventCategory>('personal');
+  const [location, setLocation] = useState('');
+  const [recurrence, setRecurrence] = useState('none');
+  const [color, setColor] = useState(COLORS[1]);
 
   const fetchEvents = async () => {
     if (!user) return;
-    const { data } = await supabase
-      .from('calendar_events')
+    const { data, error } = await supabase
+      .from('events')
       .select('*')
-      .order('start_at', { ascending: true });
-    if (data) setEvents(data as CalendarEvent[]);
+      .order('event_date', { ascending: true });
+    if (!error && data) {
+      setEvents(data as CalendarEvent[]);
+    }
   };
 
   useEffect(() => {
@@ -67,89 +116,147 @@ export function CalendarPage() {
   }, [currentMonth]);
 
   const filteredEvents = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return events;
-    return events.filter(
-      (e) =>
-        e.title.toLowerCase().includes(q) ||
-        (e.description || '').toLowerCase().includes(q)
-    );
-  }, [events, search]);
-
-  const openCreateModal = (date?: Date) => {
-    const target = date || new Date();
-    setEditing(null);
-    setForm({
-      title: '',
-      description: '',
-      date: format(target, 'yyyy-MM-dd'),
-      startTime: '09:00',
-      endTime: '10:00',
-      color: '#A3B18A',
-      priority: 'medium',
+    return events.filter((ev) => {
+      const matchesSearch =
+        ev.title.toLowerCase().includes(search.toLowerCase()) ||
+        (ev.description ?? '').toLowerCase().includes(search.toLowerCase());
+      const matchesCat = activeCategory === 'all' || ev.category === activeCategory;
+      return matchesSearch && matchesCat;
     });
+  }, [events, search, activeCategory]);
+
+  const openNewModal = (dateStr?: string) => {
+    setEditingId(null);
+    setTitle('');
+    setDescription('');
+    setEventDate(dateStr ?? format(new Date(), 'yyyy-MM-dd'));
+    setIsAllDay(false);
+    setStartTime('09:00');
+    setEndTime('10:00');
+    setCategory('personal');
+    setLocation('');
+    setRecurrence('none');
+    setColor(COLORS[1]);
     setModalOpen(true);
   };
 
   const openEditModal = (ev: CalendarEvent) => {
-    const start = new Date(ev.start_at);
-    const end = new Date(ev.end_at);
-    setEditing(ev);
-    setForm({
-      title: ev.title,
-      description: ev.description || '',
-      date: format(start, 'yyyy-MM-dd'),
-      startTime: format(start, 'HH:mm'),
-      endTime: format(end, 'HH:mm'),
-      color: ev.color,
-      priority: ev.priority,
-    });
+    setEditingId(ev.id);
+    setTitle(ev.title);
+    setDescription(ev.description ?? '');
+    setEventDate(ev.event_date);
+    setIsAllDay(Boolean(ev.is_all_day));
+    setStartTime(ev.start_time ? ev.start_time.slice(0, 5) : '09:00');
+    setEndTime(ev.end_time ? ev.end_time.slice(0, 5) : '10:00');
+    setCategory(ev.category || 'personal');
+    setLocation(ev.location ?? '');
+    setRecurrence(ev.recurrence || 'none');
+    setColor(ev.color || COLORS[1]);
     setModalOpen(true);
   };
 
-  const saveEvent = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !form.title.trim()) return;
-
-    const startAt = new Date(`${form.date}T${form.startTime}:00`).toISOString();
-    const endAt = new Date(`${form.date}T${form.endTime}:00`).toISOString();
+    if (!user || !title.trim()) return;
+    setSaving(true);
 
     const payload = {
       user_id: user.id,
-      title: form.title.trim(),
-      description: form.description.trim() || null,
-      start_at: startAt,
-      end_at: endAt,
-      color: form.color,
-      priority: form.priority,
+      title: title.trim(),
+      description: description.trim() || null,
+      event_date: eventDate,
+      is_all_day: isAllDay,
+      start_time: isAllDay ? null : startTime,
+      end_time: isAllDay ? null : endTime,
+      category,
+      location: location.trim() || null,
+      recurrence,
+      color,
     };
 
-    if (editing) {
-      await supabase.from('calendar_events').update(payload).eq('id', editing.id);
+    if (editingId) {
+      await supabase.from('events').update(payload).eq('id', editingId);
     } else {
-      await supabase.from('calendar_events').insert(payload);
+      await supabase.from('events').insert(payload);
     }
+
+    setSaving(false);
     setModalOpen(false);
     fetchEvents();
   };
 
-  const deleteEvent = async (id: string) => {
-    if (!confirm('Delete this event?')) return;
-    await supabase.from('calendar_events').delete().eq('id', id);
+  const handleDelete = async () => {
+    if (!editingId) return;
+    await supabase.from('events').delete().eq('id', editingId);
     setModalOpen(false);
     fetchEvents();
   };
 
-  const dayEvents = (day: Date) =>
-    filteredEvents.filter((ev) => isSameDay(new Date(ev.start_at), day));
+  const loadFestivals2027 = async () => {
+    if (!user) return;
+    const existingKeys = new Set(events.map((e) => `${e.title}|${e.event_date}`));
+    const toInsert = SAMPLE_2027_FESTIVALS.filter(
+      (f) => !existingKeys.has(`${f.title}|${f.event_date}`)
+    ).map((f) => ({
+      user_id: user.id,
+      title: f.title,
+      description: 'Added from 2027 Festival Preset',
+      event_date: f.event_date,
+      is_all_day: true,
+      start_time: null,
+      end_time: null,
+      category: f.category,
+      location: null,
+      recurrence: 'yearly',
+      color: f.color,
+    }));
+
+    if (toInsert.length > 0) {
+      await supabase.from('events').insert(toInsert);
+      fetchEvents();
+    }
+  };
+
+  const exportICS = () => {
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//The Daily System//EN'];
+    events.forEach((ev) => {
+      const dateCompact = ev.event_date.replace(/-/g, '');
+      lines.push('BEGIN:VEVENT');
+      lines.push(`UID:${ev.id}@thedailysystem`);
+      lines.push(`SUMMARY:${ev.title}`);
+      if (ev.is_all_day) {
+        lines.push(`DTSTART;VALUE=DATE:${dateCompact}`);
+      } else {
+        const s = (ev.start_time ?? '09:00').replace(':', '') + '00';
+        const e = (ev.end_time ?? '10:00').replace(':', '') + '00';
+        lines.push(`DTSTART:${dateCompact}T${s}`);
+        lines.push(`DTEND:${dateCompact}T${e}`);
+      }
+      if (ev.description) lines.push(`DESCRIPTION:${ev.description}`);
+      if (ev.location) lines.push(`LOCATION:${ev.location}`);
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'the-daily-system.ics';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const getEmoji = (cat: EventCategory) =>
+    CATEGORIES.find((c) => c.id === cat)?.emoji ?? '📌';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="mx-auto max-w-6xl space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Calendar</h1>
-          <p className="text-sm text-text-secondary">
-            Schedule events, manage deadlines, and export to ICS.
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">Calendar</h1>
+          <p className="text-xs text-text-secondary">
+            Schedule events, track festivals, all-day plans, and export to ICS.
           </p>
         </div>
 
@@ -157,106 +264,146 @@ export function CalendarPage() {
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
             <input
+              type="text"
+              placeholder="Search events..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search events..."
-              className="rounded-xl border border-border bg-bg-card py-2 pl-8 pr-3 text-xs outline-none focus:border-accent"
+              className="rounded-xl border border-border bg-bg-card py-2 pl-9 pr-3 text-xs outline-none focus:border-accent"
             />
           </div>
+
           <button
-            onClick={() => exportEventsToIcs(filteredEvents)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg-card px-3 py-2 text-xs font-medium text-text-secondary hover:text-text-primary"
+            onClick={loadFestivals2027}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            2027 Festivals
+          </button>
+
+          <button
+            onClick={exportICS}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg-card px-3 py-2 text-xs font-medium text-text-primary transition hover:border-accent/40"
           >
             <Download className="h-3.5 w-3.5" />
             Export ICS
           </button>
+
           <button
-            onClick={() => openCreateModal(selectedDate || new Date())}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent-forest px-4 py-2 text-xs font-medium text-[#F5F5F5] hover:bg-accent-sage"
+            onClick={() => openNewModal()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             New Event
           </button>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-bg-card p-4 sm:p-6">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{format(currentMonth, 'MMMM yyyy')}</h2>
-          <div className="flex items-center gap-1 rounded-xl border border-border bg-bg p-1">
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setActiveCategory('all')}
+          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+            activeCategory === 'all'
+              ? 'bg-accent text-white shadow-sm'
+              : 'glass-surface text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          All
+        </button>
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            onClick={() => setActiveCategory(cat.id)}
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition ${
+              activeCategory === cat.id
+                ? 'bg-accent text-white shadow-sm'
+                : 'glass-surface text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            <span>{cat.emoji}</span>
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Calendar Grid */}
+      <div className="glass-surface rounded-3xl p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-text-primary">
+            <CalendarIcon className="h-4 w-4 text-accent" />
+            {format(currentMonth, 'MMMM yyyy')}
+          </h2>
+          <div className="flex items-center gap-1.5">
             <button
-              onClick={() => setCurrentMonth((m) => subMonths(m, 1))}
-              className="rounded-lg p-1.5 hover:bg-bg-elevated"
+              onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+              className="rounded-lg border border-border bg-bg-card p-1.5 hover:border-accent/40"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               onClick={() => setCurrentMonth(new Date())}
-              className="rounded-lg px-2.5 py-1 text-xs font-medium hover:bg-bg-elevated"
+              className="rounded-lg border border-border bg-bg-card px-3 py-1.5 text-xs font-medium hover:border-accent/40"
             >
               Today
             </button>
             <button
-              onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
-              className="rounded-lg p-1.5 hover:bg-bg-elevated"
+              onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+              className="rounded-lg border border-border bg-bg-card p-1.5 hover:border-accent/40"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-7 gap-2 text-center text-[11px] font-medium uppercase tracking-wider text-text-secondary">
+        <div className="grid grid-cols-7 gap-2 pb-2 text-center text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-            <div key={d} className="pb-2">
-              {d}
-            </div>
+            <div key={d}>{d}</div>
           ))}
         </div>
 
         <div className="grid grid-cols-7 gap-2">
           {calendarDays.map((day) => {
-            const evs = dayEvents(day);
-            const isToday = isSameDay(day, new Date());
+            const dateStr = format(day, 'yyyy-MM-dd');
+            const dayEvents = filteredEvents.filter((ev) => ev.event_date === dateStr);
             const inMonth = isSameMonth(day, currentMonth);
+            const today = isSameDay(day, new Date());
 
             return (
               <div
-                key={day.toISOString()}
-                onClick={() => setSelectedDate(day)}
-                className={`min-h-[84px] cursor-pointer rounded-xl border p-2 transition hover:border-accent/50 ${
-                  selectedDate && isSameDay(day, selectedDate)
+                key={dateStr}
+                onClick={() => openNewModal(dateStr)}
+                className={`min-h-[96px] cursor-pointer rounded-2xl border p-2 transition hover:border-accent/40 ${
+                  today
                     ? 'border-accent bg-accent/10'
-                    : 'border-border bg-bg/60'
-                } ${!inMonth ? 'opacity-40' : ''}`}
+                    : inMonth
+                      ? 'border-border bg-bg-card/60'
+                      : 'border-transparent bg-bg-card/20 opacity-45'
+                }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="mb-1 flex items-center justify-between">
                   <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
-                      isToday ? 'bg-accent text-[#0B0F14]' : 'text-text-primary'
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                      today ? 'bg-accent text-white' : 'text-text-primary'
                     }`}
                   >
                     {format(day, 'd')}
                   </span>
                 </div>
-                <div className="mt-1.5 space-y-1">
-                  {evs.slice(0, 2).map((ev) => (
-                    <button
+
+                <div className="space-y-1">
+                  {dayEvents.map((ev) => (
+                    <div
                       key={ev.id}
                       onClick={(e) => {
                         e.stopPropagation();
                         openEditModal(ev);
                       }}
-                      className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[10px] font-medium text-[#0B0F14]"
                       style={{ backgroundColor: ev.color }}
+                      className="truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm transition hover:opacity-90"
                     >
-                      {ev.title}
-                    </button>
+                      {getEmoji(ev.category)} {ev.title}
+                    </div>
                   ))}
-                  {evs.length > 2 && (
-                    <span className="block px-1 text-[10px] text-text-secondary">
-                      +{evs.length - 2} more
-                    </span>
-                  )}
                 </div>
               </div>
             );
@@ -264,90 +411,165 @@ export function CalendarPage() {
         </div>
       </div>
 
+      {/* Create / Edit Event Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-semibold">
-                {editing ? 'Edit Event' : 'Create Event'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-white/60 bg-white/90 p-6 shadow-2xl backdrop-blur-xl dark:border-white/10 dark:bg-[#161d26]/95"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-text-primary">
+                {editingId ? 'Edit Event' : 'Create Event'}
               </h3>
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-text-secondary hover:bg-bg-elevated"
+                className="rounded-lg p-1 text-text-secondary hover:bg-black/5 hover:text-text-primary"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={saveEvent} className="space-y-3">
-              <input
-                required
-                placeholder="Event title"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-              />
-              <textarea
-                rows={2}
-                placeholder="Description (optional)"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-              />
+
+            <input
+              type="text"
+              required
+              placeholder="Event title (e.g., Diwali, Exam, Birthday)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded-xl border border-border bg-bg-card px-3.5 py-2.5 text-sm outline-none focus:border-accent"
+            />
+
+            {/* Category Selector */}
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setCategory(cat.id);
+                    setColor(cat.defaultColor);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    category === cat.id
+                      ? 'border-accent bg-accent text-white'
+                      : 'border-border bg-bg-card text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <span>{cat.emoji}</span>
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              placeholder="Description (optional)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              className="w-full rounded-xl border border-border bg-bg-card px-3.5 py-2 text-sm outline-none focus:border-accent"
+            />
+
+            <div className="flex items-center gap-3">
               <input
                 type="date"
-                value={form.date}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
-                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+                required
+                value={eventDate}
+                onChange={(e) => setEventDate(e.target.value)}
+                className="flex-1 rounded-xl border border-border bg-bg-card px-3 py-2 text-sm outline-none focus:border-accent"
               />
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-bg-card px-3 py-2 text-xs font-medium text-text-primary">
+                <input
+                  type="checkbox"
+                  checked={isAllDay}
+                  onChange={(e) => setIsAllDay(e.target.checked)}
+                  className="accent-accent"
+                />
+                All Day
+              </label>
+            </div>
+
+            {!isAllDay && (
               <div className="grid grid-cols-2 gap-3">
                 <input
                   type="time"
-                  value={form.startTime}
-                  onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                  className="rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className="rounded-xl border border-border bg-bg-card px-3 py-2 text-sm outline-none focus:border-accent"
                 />
                 <input
                   type="time"
-                  value={form.endTime}
-                  onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-                  className="rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  className="rounded-xl border border-border bg-bg-card px-3 py-2 text-sm outline-none focus:border-accent"
                 />
               </div>
-              <div className="flex items-center gap-2 pt-1">
-                {COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setForm({ ...form, color: c })}
-                    className={`h-6 w-6 rounded-full border-2 ${
-                      form.color === c ? 'border-white' : 'border-transparent'
-                    }`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="relative">
+                <MapPin className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
+                <input
+                  type="text"
+                  placeholder="Location (optional)"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-bg-card py-2 pl-8 pr-3 text-xs outline-none focus:border-accent"
+                />
               </div>
-              <div className="flex items-center justify-between pt-3">
-                {editing ? (
-                  <button
-                    type="button"
-                    onClick={() => deleteEvent(editing.id)}
-                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-red-400 hover:bg-red-500/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </button>
-                ) : (
-                  <span />
-                )}
-                <button
-                  type="submit"
-                  className="rounded-xl bg-accent-forest px-5 py-2 text-sm font-medium text-[#F5F5F5] hover:bg-accent-sage"
+              <div className="relative">
+                <Repeat className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
+                <select
+                  value={recurrence}
+                  onChange={(e) => setRecurrence(e.target.value)}
+                  className="w-full rounded-xl border border-border bg-bg-card py-2 pl-8 pr-3 text-xs outline-none focus:border-accent"
                 >
-                  Save
-                </button>
+                  <option value="none">Does not repeat</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
               </div>
-            </form>
-          </div>
+            </div>
+
+            {/* Color Swatches */}
+            <div className="flex flex-wrap items-center gap-2">
+              {COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setColor(c)}
+                  style={{ backgroundColor: c }}
+                  className={`h-6 w-6 rounded-full transition ${
+                    color === c ? 'scale-110 ring-2 ring-accent ring-offset-2' : ''
+                  }`}
+                />
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              {editingId ? (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : editingId ? 'Update' : 'Save'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
