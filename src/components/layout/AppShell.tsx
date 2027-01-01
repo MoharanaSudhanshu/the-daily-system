@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Outlet, NavLink } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { format } from 'date-fns';
-import { Sun, Moon, LayoutDashboard, CheckSquare, Grid3x3, ListTodo, Settings } from 'lucide-react';
+import { Sun, Moon } from 'lucide-react';
 import { Sidebar } from './Sidebar';
+import { MobileNav } from './MobileNav';
 import { useTheme } from '@/context/ThemeContext';
 
 export function AppShell() {
@@ -31,30 +32,8 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        {/* Mobile Bottom Navigation */}
-        <nav className="glass-surface fixed inset-x-0 bottom-0 z-30 flex h-16 items-center justify-around border-x-0 border-b-0 lg:hidden">
-          {[
-            { to: '/', label: 'Home', icon: LayoutDashboard },
-            { to: '/habits', label: 'Habits', icon: CheckSquare },
-            { to: '/year-tracker', label: 'Year', icon: Grid3x3 },
-            { to: '/tasks', label: 'Tasks', icon: ListTodo },
-            { to: '/settings', label: 'Settings', icon: Settings },
-          ].map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 text-[10px] font-medium transition-all duration-200 ${
-                  isActive ? 'scale-105 text-accent' : 'text-text-secondary hover:text-text-primary'
-                }`
-              }
-            >
-              <Icon className="h-5 w-5" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        {/* Mobile Bottom Navigation + Slide-Up Full Menu */}
+        <MobileNav />
       </div>
     </div>
   );
