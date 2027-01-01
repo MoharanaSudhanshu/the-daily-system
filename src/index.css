@@ -148,3 +148,36 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-accent);
 }
+/* Refined Atmospheric Hero Animations */
+@keyframes mistDrift {
+  0% { transform: translateX(-10%); }
+  50% { transform: translateX(8%); }
+  100% { transform: translateX(-10%); }
+}
+
+@keyframes horizonBreath {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 0.95; transform: scale(1.06); }
+}
+
+@keyframes skyShiftSmooth {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.hero-sky-smooth {
+  background-size: 180% 180%;
+  animation: skyShiftSmooth 22s ease-in-out infinite;
+}
+
+.hero-sun-bloom {
+  animation: horizonBreath 8s ease-in-out infinite;
+}
+
+.hero-mist-1 {
+  animation: mistDrift 28s ease-in-out infinite;
+}
+
+.hero-mist-2 {
+  animation: mistDrift 38s ease-in-out infinite reverse;
+}

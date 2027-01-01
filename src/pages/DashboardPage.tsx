@@ -1,181 +1,440 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { format } from 'date-fns';
-import { ArrowRight, Flame, Sparkles } from 'lucide-react';
+import { format, subDays, addDays } from 'date-fns';
+import {
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Circle,
+  Flame,
+  Sparkles,
+  Target,
+  Zap,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+} from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { HeroBanner } from '@/components/dashboard/HeroBanner';
 
+interface TaskRow {
+  id: string;
+  title: string;
+  is_completed: boolean;
+  due_date?: string | null;
+  priority?: string | null;
+}
+
+interface EventRow {
+  id: string;
+  title: string;
+  event_date: string;
+  start_time: string | null;
+  is_all_day?: boolean;
+  category?: string;
+}
+
+interface WeekPoint {
+  day: string;
+  completed: number;
+}
+
 export function DashboardPage() {
   const { user } = useAuth();
   const [habitCount, setHabitCount] = useState(0);
-  const [completedToday, setCompletedToday] = useState(0);
-  const [openTasks, setOpenTasks] = useState(0);
+  const [completedHabits, setCompletedHabits] = useState(0);
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [todayEvents, setTodayEvents] = useState<EventRow[]>([]);
+  const [upcomingEvents, setUpcomingEvents] = useState<EventRow[]>([]);
+  const [weeklyData, setWeeklyData] = useState<WeekPoint[]>([]);
 
   useEffect(() => {
     if (!user) return;
-    const today = format(new Date(), 'yyyy-MM-dd');
+    const today = new Date();
+    const todayStr = format(today, 'yyyy-MM-dd');
+    const weekAgoStr = format(subDays(today, 6), 'yyyy-MM-dd');
+    const nextWeekStr = format(addDays(today, 14), 'yyyy-MM-dd');
 
     Promise.all([
-      supabase
-        .from('habits')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'active'),
+      supabase.from('habits').select('id', { count: 'exact', head: true }).eq('status', 'active'),
       supabase
         .from('habit_logs')
-        .select('id', { count: 'exact', head: true })
-        .eq('log_date', today)
+        .select('id, log_date', { count: 'exact' })
+        .gte('log_date', weekAgoStr)
+        .lte('log_date', todayStr)
         .eq('status', 'completed'),
+      supabase.from('tasks').select('id, title, is_completed, due_date, priority').order('is_completed', { ascending: true }).limit(20),
       supabase
-        .from('tasks')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_completed', false),
-    ]).then(([habitsRes, logsRes, tasksRes]) => {
+        .from('events')
+        .select('id, title, event_date, start_time, is_all_day, category')
+        .gte('event_date', todayStr)
+        .lte('event_date', nextWeekStr)
+        .order('event_date', { ascending: true }),
+    ]).then(([habitsRes, logsRes, tasksRes, eventsRes]) => {
       setHabitCount(habitsRes.count ?? 0);
-      setCompletedToday(logsRes.count ?? 0);
-      setOpenTasks(tasksRes.count ?? 0);
+
+      const allLogs = (logsRes.data ?? []) as { id: string; log_date: string }[];
+      setCompletedHabits(allLogs.filter((l) => l.log_date === todayStr).length);
+
+      const weekPoints: WeekPoint[] = Array.from({ length: 7 }, (_, i) => {
+        const d = subDays(today, 6 - i);
+        const key = format(d, 'yyyy-MM-dd');
+        return {
+          day: format(d, 'EEE'),
+          completed: allLogs.filter((l) => l.log_date === key).length,
+        };
+      });
+      setWeeklyData(weekPoints);
+
+      setTasks((tasksRes.data ?? []) as TaskRow[]);
+
+      const evList = (eventsRes.data ?? []) as EventRow[];
+      setTodayEvents(evList.filter((e) => e.event_date === todayStr));
+      setUpcomingEvents(evList.filter((e) => e.event_date > todayStr).slice(0, 5));
     });
   }, [user]);
 
-  const dailyPct = habitCount > 0 ? Math.round((completedToday / habitCount) * 100) : 0;
+  const openTasks = tasks.filter((t) => !t.is_completed);
+  const completedTasksCount = tasks.filter((t) => t.is_completed).length;
+  const totalTasks = tasks.length;
+  const habitPct = habitCount > 0 ? Math.round((completedHabits / habitCount) * 100) : 0;
+  const taskPct = totalTasks > 0 ? Math.round((completedTasksCount / totalTasks) * 100) : 0;
 
-  const stats = [
-    {
-      label: 'Active Habits',
-      value: habitCount,
-      sticker: '🎯',
-      badge: 'Daily Core',
-      tint: 'from-emerald-400/25 via-emerald-200/10 to-transparent',
-      pill: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-      stagger: 'stagger-1',
-    },
-    {
-      label: 'Completed Today',
-      value: completedToday,
-      sticker: '✅',
-      badge: 'Momentum',
-      tint: 'from-sky-400/25 via-sky-200/10 to-transparent',
-      pill: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
-      stagger: 'stagger-2',
-    },
-    {
-      label: 'Daily Completion',
-      value: `${dailyPct}%`,
-      sticker: '⚡',
-      badge: 'Energy',
-      tint: 'from-violet-400/25 via-violet-200/10 to-transparent',
-      pill: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
-      stagger: 'stagger-3',
-    },
-    {
-      label: 'Open Tasks',
-      value: openTasks,
-      sticker: '📝',
-      badge: 'Queue',
-      tint: 'from-amber-400/25 via-amber-200/10 to-transparent',
-      pill: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-      stagger: 'stagger-4',
-    },
-  ];
+  const topThreePriorities = openTasks.slice(0, 3);
+  const nextBestAction =
+    completedHabits < habitCount
+      ? {
+          title: `Complete ${habitCount - completedHabits} remaining habit${habitCount - completedHabits === 1 ? '' : 's'}`,
+          desc: `${completedHabits} of ${habitCount} scheduled habits completed today.`,
+          to: '/habits',
+          cta: 'Go to Habits',
+          sticker: '🔥',
+        }
+      : openTasks.length > 0
+        ? {
+            title: openTasks[0].title,
+            desc: `${openTasks.length} open task${openTasks.length === 1 ? '' : 's'} left in your queue.`,
+            to: '/tasks',
+            cta: 'Open Tasks',
+            sticker: '🎯',
+          }
+        : {
+            title: 'Start a Deep Work Focus Session',
+            desc: 'All scheduled habits and open tasks are cleared for today.',
+            to: '/focus',
+            cta: 'Start Focus',
+            sticker: '⚡',
+          };
 
   const quickActions = [
-    { to: '/habits', title: 'Check Habits', desc: 'Keep the streak alive', sticker: '🔥', color: 'hover:border-emerald-400/50' },
-    { to: '/tasks', title: 'Clear Tasks', desc: `${openTasks} open right now`, sticker: '📌', color: 'hover:border-amber-400/50' },
-    { to: '/focus', title: 'Focus Session', desc: 'Start a deep work timer', sticker: '⏱️', color: 'hover:border-violet-400/50' },
-    { to: '/water', title: 'Log Water', desc: 'Stay hydrated today', sticker: '💧', color: 'hover:border-sky-400/50' },
-    { to: '/journal', title: 'Quick Journal', desc: 'Capture your thoughts', sticker: '📓', color: 'hover:border-rose-400/50' },
+    { to: '/habits', title: 'Check Habits', desc: `${completedHabits}/${habitCount} done`, sticker: '🔥' },
+    { to: '/tasks', title: 'Clear Tasks', desc: `${openTasks.length} open`, sticker: '📌' },
+    { to: '/focus', title: 'Focus Session', desc: 'Deep work timer', sticker: '⏱️' },
+    { to: '/water', title: 'Log Water', desc: 'Stay hydrated', sticker: '💧' },
+    { to: '/journal', title: 'Quick Journal', desc: 'Capture thoughts', sticker: '📓' },
   ];
 
   return (
-    <div className="relative mx-auto max-w-6xl space-y-6">
-      {/* Ambient Hero + Floating Stickers */}
+    <div className="relative mx-auto max-w-6xl space-y-6 pb-8">
+      {/* 1. Greeting & Today's Date */}
       <div className="animate-enter relative">
         <div className="pointer-events-none absolute -right-2 -top-3 z-10 hidden select-none text-3xl drop-shadow-md sm:block animate-float">
           ✨
         </div>
-        <div className="pointer-events-none absolute -left-2 bottom-2 z-10 hidden select-none text-2xl drop-shadow-md sm:block animate-float-slow">
-          🚀
-        </div>
-        <HeroBanner name="Sudhanshu" streak={0} dailyPct={dailyPct} />
+        <HeroBanner
+  name="Sudhanshu"
+  streak={0}
+  dailyPct={habitPct}
+  completedHabits={completedHabits}
+  totalHabits={habitCount}
+  openTasksCount={openTasks.length}
+/>
       </div>
 
-      {/* Vibrant Glass KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map(({ label, value, sticker, badge, tint, pill, stagger }) => (
-          <div
-            key={label}
-            className={`glass-card-interactive animate-enter ${stagger} group relative overflow-hidden rounded-3xl p-5`}
-          >
-            <div className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${tint}`} />
-            <div className="relative flex items-start justify-between">
+      {/* 2. Next Best Action + Top Three Priorities */}
+      <div className="animate-enter stagger-1 grid gap-4 lg:grid-cols-5">
+        <div className="glass-card-interactive relative flex flex-col justify-between overflow-hidden rounded-3xl p-5 lg:col-span-2">
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-emerald-500/15 via-transparent to-sky-500/10" />
+          <div className="relative">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              <Zap className="h-3 w-3" />
+              Next Best Action
+            </span>
+            <div className="mt-3 flex items-start gap-3">
+              <span className="text-2xl">{nextBestAction.sticker}</span>
               <div>
-                <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${pill}`}>
-                  {badge}
-                </span>
-                <p className="mt-2.5 text-xs font-medium text-text-secondary">{label}</p>
+                <h2 className="text-base font-bold text-text-primary">{nextBestAction.title}</h2>
+                <p className="mt-1 text-xs text-text-secondary">{nextBestAction.desc}</p>
               </div>
-              <span className="select-none text-2xl transition-transform duration-300 group-hover:scale-125 group-hover:rotate-12">
-                {sticker}
+            </div>
+          </div>
+          <Link
+            to={nextBestAction.to}
+            className="relative mt-4 inline-flex w-fit items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
+          >
+            {nextBestAction.cta}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="glass-surface rounded-3xl p-5 lg:col-span-3">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <Target className="h-4 w-4 text-accent" />
+              Top Three Priorities
+            </h2>
+            <Link to="/tasks" className="text-[11px] font-medium text-accent hover:underline">
+              Manage all
+            </Link>
+          </div>
+          {topThreePriorities.length === 0 ? (
+            <p className="mt-4 text-xs text-text-secondary">
+              No pending tasks. Enjoy the clear board or add your top 3 priorities in Tasks.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {topThreePriorities.map((task, idx) => (
+                <li
+                  key={task.id}
+                  className="flex items-center justify-between rounded-2xl border border-border bg-bg-card/60 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent/15 text-[10px] font-bold text-accent">
+                      {idx + 1}
+                    </span>
+                    <Circle className="h-3.5 w-3.5 text-text-secondary" />
+                    <span className="font-medium text-text-primary">{task.title}</span>
+                  </div>
+                  {task.due_date && (
+                    <span className="text-[10px] text-text-secondary">{task.due_date}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* 3. Daily Productivity Statistics (Weighted Visual Hierarchy) */}
+      <div className="animate-enter stagger-2 grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+        {/* Primary Dominant Metric */}
+        <div className="glass-card-interactive relative overflow-hidden rounded-3xl p-5 lg:col-span-2">
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-violet-400/20 via-sky-300/10 to-emerald-400/15" />
+          <div className="relative flex items-start justify-between">
+            <div>
+              <span className="inline-flex items-center rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                Primary Score
+              </span>
+              <p className="mt-2 text-xs font-medium text-text-secondary">Daily Habit Completion</p>
+              <p className="mt-1 text-4xl font-bold tracking-tight text-text-primary">
+                {habitPct}%
+              </p>
+              <p className="mt-1 text-[11px] text-text-secondary">
+                {completedHabits} of {habitCount} scheduled habits completed
+              </p>
+            </div>
+            <span className="text-3xl">⚡</span>
+          </div>
+        </div>
+
+        {/* Secondary Compact Metrics */}
+        <div className="glass-surface flex flex-col justify-between rounded-3xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-text-secondary">Active Habits</span>
+            <span className="text-lg">🎯</span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-text-primary">{habitCount}</p>
+        </div>
+
+        <div className="glass-surface flex flex-col justify-between rounded-3xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-text-secondary">Completed Habits</span>
+            <span className="text-lg">✅</span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-text-primary">{completedHabits}</p>
+        </div>
+
+        <div className="glass-surface flex flex-col justify-between rounded-3xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-text-secondary">Open Tasks</span>
+            <span className="text-lg">📝</span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-text-primary">{openTasks.length}</p>
+        </div>
+      </div>
+
+      {/* 4. Today's Schedule + 5. Habit vs Task Completion */}
+      <div className="animate-enter stagger-3 grid gap-4 lg:grid-cols-2">
+        <div className="glass-surface rounded-3xl p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <CalendarClock className="h-4 w-4 text-sky-500" />
+              Today&apos;s Schedule
+            </h2>
+            <Link to="/calendar" className="text-[11px] font-medium text-accent hover:underline">
+              Open Calendar
+            </Link>
+          </div>
+          {todayEvents.length === 0 ? (
+            <p className="mt-4 text-xs text-text-secondary">
+              Nothing scheduled for today. Your calendar is open for deep work.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {todayEvents.map((ev) => (
+                <li
+                  key={ev.id}
+                  className="flex items-center justify-between rounded-2xl border border-border bg-bg-card/60 px-3.5 py-2.5 text-xs"
+                >
+                  <span className="font-medium text-text-primary">{ev.title}</span>
+                  <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                    {ev.is_all_day ? 'All Day' : ev.start_time?.slice(0, 5) ?? 'Scheduled'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="glass-surface space-y-4 rounded-3xl p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <Sparkles className="h-4 w-4 text-emerald-500" />
+              Habit & Task Completion
+            </h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+              <Flame className="h-3 w-3" />
+              Live Progress
+            </span>
+          </div>
+
+          {/* Habits bar */}
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-text-primary">Habits</span>
+              <span className="text-text-secondary">
+                {completedHabits} of {habitCount} scheduled habits completed ({habitPct}%)
               </span>
             </div>
-            <p className="relative mt-3 text-3xl font-bold tracking-tight text-text-primary">
-              {value}
-            </p>
+            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-700"
+                style={{ width: `${Math.max(habitPct, 2)}%` }}
+              />
+            </div>
           </div>
-        ))}
+
+          {/* Tasks bar */}
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-text-primary">Tasks</span>
+              <span className="text-text-secondary">
+                {completedTasksCount} of {totalTasks} tasks completed ({taskPct}%)
+              </span>
+            </div>
+            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-violet-500 to-amber-400 transition-all duration-700"
+                style={{ width: `${Math.max(taskPct, 2)}%` }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Daily Progress + Motivation Bar */}
-      <div className="glass-surface animate-enter stagger-3 rounded-3xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-500" />
-            <h2 className="text-sm font-semibold text-text-primary">Today&apos;s Momentum</h2>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
-            <Flame className="h-3.5 w-3.5" />
-            {dailyPct}% Done
-          </span>
-        </div>
-        <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-sky-500 to-violet-500 transition-all duration-700 ease-out"
-            style={{ width: `${Math.max(dailyPct, 4)}%` }}
-          />
-        </div>
-        <p className="mt-2 text-xs text-text-secondary">
-          {dailyPct === 0
-            ? '🌱 Small wins compound. Knock out your first habit to light up today’s bar.'
-            : dailyPct < 100
-              ? '💪 Great pace! Keep checking off habits to reach 100%.'
-              : '🏆 Flawless day! Everything on your daily list is complete.'}
-        </p>
-      </div>
-
-      {/* Quick Actions Grid */}
-      <div className="animate-enter stagger-4 space-y-3">
+      {/* 6. Quick Actions */}
+      <div className="animate-enter stagger-4 space-y-2.5">
         <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-text-secondary">
-          Quick Launch
+          Quick Actions
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {quickActions.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              className={`glass-card-interactive group flex flex-col justify-between rounded-2xl p-4 ${item.color}`}
+              className="glass-card-interactive group flex items-center gap-3 rounded-2xl p-3.5"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-2xl transition-transform duration-300 group-hover:scale-125 group-hover:-rotate-6">
-                  {item.sticker}
-                </span>
-                <ArrowRight className="h-4 w-4 text-text-secondary opacity-0 transition-all duration-200 group-hover:translate-x-1 group-hover:opacity-100" />
-              </div>
-              <div className="mt-3">
-                <p className="text-sm font-semibold text-text-primary">{item.title}</p>
-                <p className="text-[11px] text-text-secondary">{item.desc}</p>
+              <span className="text-xl transition-transform duration-300 group-hover:scale-125">
+                {item.sticker}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-text-primary">{item.title}</p>
+                <p className="truncate text-[11px] text-text-secondary">{item.desc}</p>
               </div>
             </Link>
           ))}
+        </div>
+      </div>
+
+      {/* 7. Weekly Performance + 8. Upcoming Deadlines */}
+      <div className="animate-enter stagger-4 grid gap-4 lg:grid-cols-5">
+        <div className="glass-surface rounded-3xl p-5 lg:col-span-3">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-text-primary">Weekly Performance</h2>
+            <span className="text-[11px] text-text-secondary">Habits completed (last 7 days)</span>
+          </div>
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={weeklyData}>
+                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11 }} width={24} />
+                <Tooltip
+                  cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: '1px solid rgba(148,163,184,0.2)',
+                    fontSize: 12,
+                  }}
+                />
+                <Bar dataKey="completed" radius={[8, 8, 4, 4]}>
+                  {weeklyData.map((_, index) => (
+                    <Cell
+                      key={`cell-${index}`}
+                      fill={index === weeklyData.length - 1 ? '#2f5d4b' : '#94a3b8'}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="glass-surface rounded-3xl p-5 lg:col-span-2">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <CheckCircle2 className="h-4 w-4 text-amber-500" />
+              Upcoming Deadlines
+            </h2>
+            <Link to="/calendar" className="text-[11px] font-medium text-accent hover:underline">
+              View all
+            </Link>
+          </div>
+          {upcomingEvents.length === 0 ? (
+            <p className="mt-4 text-xs text-text-secondary">
+              No upcoming events in the next 14 days.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {upcomingEvents.map((ev) => (
+                <li
+                  key={ev.id}
+                  className="flex items-center justify-between rounded-2xl border border-border bg-bg-card/60 px-3.5 py-2.5 text-xs"
+                >
+                  <span className="truncate font-medium text-text-primary">{ev.title}</span>
+                  <span className="shrink-0 text-[10px] font-medium text-text-secondary">
+                    {ev.event_date}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>
