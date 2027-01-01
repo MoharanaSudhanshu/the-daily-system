@@ -9,6 +9,7 @@ import {
   Target,
   BookOpen,
   PenLine,
+  Image,
   Dumbbell,
   Droplets,
   Moon,
@@ -50,6 +51,7 @@ const NAV_GROUPS = [
       { to: '/goals', label: 'Goals', icon: Target },
       { to: '/study', label: 'Study Tracker', icon: BookOpen },
       { to: '/journal', label: 'Journal', icon: PenLine },
+      { to: '/gallery', label: 'Daily Photos', icon: Image },
     ],
   },
   {

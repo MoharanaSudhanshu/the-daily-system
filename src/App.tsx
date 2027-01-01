@@ -16,6 +16,7 @@ import { FitnessPage } from '@/pages/FitnessPage';
 import { SleepPage } from '@/pages/SleepPage';
 import { StudyPage } from '@/pages/StudyPage';
 import { JournalPage } from '@/pages/JournalPage';
+import { GalleryPage } from '@/pages/GalleryPage';
 import { FocusPage } from '@/pages/FocusPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { AchievementsPage } from '@/pages/AchievementsPage';
@@ -43,6 +44,7 @@ export default function App() {
                 <Route path="/study" element={<StudyPage />} />
                 <Route path="/focus" element={<FocusPage />} />
                 <Route path="/journal" element={<JournalPage />} />
+                <Route path="/gallery" element={<GalleryPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/achievements" element={<AchievementsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
