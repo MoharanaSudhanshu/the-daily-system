@@ -3,11 +3,11 @@
 @tailwind utilities;
 
 :root {
-  --color-bg: #f4f5f2;
-  --color-sidebar: #ffffff;
-  --color-card: #ffffff;
-  --color-elevated: #ecefe9;
-  --color-border: #dde1d8;
+  --color-bg: #f5f7f4;
+  --color-sidebar: rgba(255, 255, 255, 0.72);
+  --color-card: rgba(255, 255, 255, 0.78);
+  --color-elevated: rgba(236, 239, 233, 0.85);
+  --color-border: rgba(52, 78, 65, 0.11);
   --color-text-primary: #111827;
   --color-text-secondary: #5c6670;
   --color-accent: #344e41;
@@ -15,10 +15,10 @@
 
 .dark {
   --color-bg: #0b0f14;
-  --color-sidebar: #111827;
-  --color-card: #161d26;
-  --color-elevated: #1e2733;
-  --color-border: #252d38;
+  --color-sidebar: rgba(17, 24, 39, 0.72);
+  --color-card: rgba(22, 29, 38, 0.76);
+  --color-elevated: rgba(30, 39, 51, 0.85);
+  --color-border: rgba(255, 255, 255, 0.08);
   --color-text-primary: #f5f5f5;
   --color-text-secondary: #9ca3af;
   --color-accent: #a3b18a;
@@ -31,7 +31,97 @@
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   background-color: var(--color-bg);
+  background-image:
+    radial-gradient(at 0% 0%, rgba(163, 177, 138, 0.16) 0px, transparent 48%),
+    radial-gradient(at 100% 0%, rgba(52, 78, 65, 0.09) 0px, transparent 45%),
+    radial-gradient(at 60% 100%, rgba(163, 177, 138, 0.1) 0px, transparent 50%);
+  background-attachment: fixed;
   color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(at 0% 0%, rgba(163, 177, 138, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(52, 78, 65, 0.12) 0px, transparent 50%);
+}
+
+/* Frosted glass surface for sidebar, header & static panels */
+.glass-surface {
+  background: var(--color-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-border);
+  box-shadow:
+    0 4px 24px -4px rgba(17, 24, 39, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.dark .glass-surface {
+  box-shadow:
+    0 4px 24px -4px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Elevated interactive glass card with hover lift */
+.glass-card-interactive {
+  background: var(--color-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-border);
+  box-shadow:
+    0 4px 20px -6px rgba(17, 24, 39, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease;
+}
+
+.glass-card-interactive:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  box-shadow:
+    0 14px 28px -10px rgba(17, 24, 39, 0.12),
+    0 0 0 1px color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.dark .glass-card-interactive {
+  box-shadow:
+    0 4px 20px -6px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Smooth fade-up entrance animation */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-1 { animation-delay: 50ms; }
+.stagger-2 { animation-delay: 110ms; }
+.stagger-3 { animation-delay: 170ms; }
+.stagger-4 { animation-delay: 230ms; }
+
+/* Subtle ambient drift for the hero banner */
+@keyframes ambientPulse {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.hero-animated {
+  background-size: 160% 160%;
+  animation: ambientPulse 14s ease infinite;
 }
 
 /* Custom subtle scrollbars */
