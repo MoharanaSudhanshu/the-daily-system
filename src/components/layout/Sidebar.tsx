@@ -1,3 +1,4 @@
+
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -22,6 +23,7 @@ import {
   PanelLeftOpen,
   LogOut,
 } from 'lucide-react';
+
 import { useAuth } from '@/context/AuthContext';
 
 interface SidebarProps {
@@ -74,7 +76,9 @@ const NAV_GROUPS = [
   },
   {
     title: 'System',
-    items: [{ to: '/settings', label: 'Settings', icon: Settings }],
+    items: [
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
   },
 ];
 
@@ -95,20 +99,25 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       >
         {!collapsed ? (
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#7c5c3e] font-serif text-sm font-semibold text-[#faf7f0] shadow-sm">
-              D
-            </span>
+            {/* Custom Daily System Logo */}
+            <img
+              src="/favicon.png"
+              alt="Daily System Logo"
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
+            />
+
             <span className="truncate font-serif text-base font-semibold tracking-tight text-[#2e241d]">
               Daily System
             </span>
           </div>
         ) : (
-          <span
+          /* Logo when sidebar is collapsed */
+          <img
+            src="/favicon.png"
+            alt="Daily System Logo"
             title="Daily System"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#7c5c3e] font-serif text-sm font-semibold text-[#faf7f0] shadow-sm"
-          >
-            D
-          </span>
+            className="h-8 w-8 rounded-lg object-contain"
+          />
         )}
 
         {!collapsed && (
@@ -171,10 +180,15 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   <>
                     <Icon
                       className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                        isActive ? 'text-[#faf7f0]' : 'text-[#8c8173] group-hover:text-[#2e241d]'
+                        isActive
+                          ? 'text-[#faf7f0]'
+                          : 'text-[#8c8173] group-hover:text-[#2e241d]'
                       } ${!isActive ? 'group-hover:scale-105' : ''}`}
                     />
-                    {!collapsed && <span className="truncate">{label}</span>}
+
+                    {!collapsed && (
+                      <span className="truncate">{label}</span>
+                    )}
                   </>
                 )}
               </NavLink>
@@ -193,6 +207,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
           }`}
         >
           <LogOut className="h-4 w-4 shrink-0" />
+
           {!collapsed && <span>Sign Out</span>}
         </button>
       </div>
