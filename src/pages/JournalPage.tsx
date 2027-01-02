@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { format } from 'date-fns';
-import { PenLine, Plus, Search, Trash2 } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { PenLine, Plus, Search, Trash2, Pencil, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { DateNavigator } from '@/components/ui/DateNavigator';
 
 interface JournalEntry {
   id: string;
@@ -23,10 +24,13 @@ const MOODS = ['Focused', 'Calm', 'Energized', 'Tired', 'Stressed', 'Grateful'];
 
 export function JournalPage() {
   const { user } = useAuth();
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [search, setSearch] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
-    entry_date: format(new Date(), 'yyyy-MM-dd'),
     title: '',
     went_well: '',
     could_improve: '',
@@ -37,6 +41,8 @@ export function JournalPage() {
     productivity_rating: 8,
     tagsInput: '',
   });
+
+  const isToday = selectedDate === todayStr;
 
   const fetchEntries = async () => {
     if (!user) return;
@@ -51,6 +57,21 @@ export function JournalPage() {
     fetchEntries();
   }, [user]);
 
+  const resetForm = () => {
+    setEditingId(null);
+    setForm({
+      title: '',
+      went_well: '',
+      could_improve: '',
+      learned: '',
+      grateful_for: '',
+      tomorrow_priority: '',
+      mood: 'Focused',
+      productivity_rating: 8,
+      tagsInput: '',
+    });
+  };
+
   const saveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -59,10 +80,10 @@ export function JournalPage() {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    await supabase.from('journal_entries').insert({
+    const payload = {
       user_id: user.id,
-      entry_date: form.entry_date,
-      title: form.title.trim() || `Reflection — ${form.entry_date}`,
+      entry_date: selectedDate,
+      title: form.title.trim() || `Reflection — ${selectedDate}`,
       went_well: form.went_well.trim() || null,
       could_improve: form.could_improve.trim() || null,
       learned: form.learned.trim() || null,
@@ -71,24 +92,39 @@ export function JournalPage() {
       mood: form.mood,
       productivity_rating: Number(form.productivity_rating),
       tags,
-    });
+    };
 
-    setForm({
-      ...form,
-      title: '',
-      went_well: '',
-      could_improve: '',
-      learned: '',
-      grateful_for: '',
-      tomorrow_priority: '',
-      tagsInput: '',
-    });
+    if (editingId) {
+      await supabase.from('journal_entries').update(payload).eq('id', editingId);
+    } else {
+      await supabase.from('journal_entries').insert(payload);
+    }
+
+    resetForm();
     fetchEntries();
+  };
+
+  const startEdit = (en: JournalEntry) => {
+    setSelectedDate(en.entry_date);
+    setEditingId(en.id);
+    setForm({
+      title: en.title || '',
+      went_well: en.went_well || '',
+      could_improve: en.could_improve || '',
+      learned: en.learned || '',
+      grateful_for: en.grateful_for || '',
+      tomorrow_priority: en.tomorrow_priority || '',
+      mood: en.mood || 'Focused',
+      productivity_rating: en.productivity_rating ?? 8,
+      tagsInput: en.tags?.join(', ') || '',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const deleteEntry = async (id: string) => {
     if (!confirm('Delete this journal entry?')) return;
     await supabase.from('journal_entries').delete().eq('id', id);
+    if (editingId === id) resetForm();
     fetchEntries();
   };
 
@@ -106,30 +142,34 @@ export function JournalPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Journal & Mood</h1>
+          <h1 className="text-2xl font-semibold">Journal &amp; Mood</h1>
           <p className="text-sm text-text-secondary">
             Daily private reflection with structured prompts.
           </p>
         </div>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search entries..."
-            className="rounded-xl border border-border bg-bg-card py-2 pl-8 pr-3 text-xs outline-none focus:border-accent"
-          />
+        <div className="flex flex-wrap items-center gap-3">
+          <DateNavigator selectedDate={selectedDate} onChange={setSelectedDate} />
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search entries..."
+              className="rounded-xl border border-border bg-bg-card py-2 pl-8 pr-3 text-xs outline-none focus:border-accent"
+            />
+          </div>
         </div>
       </div>
 
+      {(!isToday || editingId) && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          {editingId ? 'Editing journal entry for ' : 'Writing journal entry for '}
+          <strong>{format(parseISO(selectedDate), 'EEEE, MMMM d, yyyy')}</strong>.
+        </div>
+      )}
+
       <form onSubmit={saveEntry} className="space-y-4 rounded-2xl border border-border bg-bg-card p-6">
-        <div className="grid gap-3 sm:grid-cols-4">
-          <input
-            type="date"
-            value={form.entry_date}
-            onChange={(e) => setForm({ ...form, entry_date: e.target.value })}
-            className="rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-          />
+        <div className="grid gap-3 sm:grid-cols-3">
           <input
             placeholder="Entry title (optional)"
             value={form.title}
@@ -196,36 +236,64 @@ export function JournalPage() {
           </div>
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-bg px-4 py-2 text-sm text-text-secondary hover:text-text-primary"
+            >
+              <X className="h-4 w-4" />
+              Cancel
+            </button>
+          )}
           <button
             type="submit"
             className="inline-flex items-center gap-1.5 rounded-xl bg-accent-forest px-5 py-2 text-sm font-medium text-[#F5F5F5] hover:bg-accent-sage"
           >
             <Plus className="h-4 w-4" />
-            Save Entry
+            {editingId ? 'Update Entry' : 'Save Entry'}
           </button>
         </div>
       </form>
 
       <div className="space-y-3">
         {filtered.map((en) => (
-          <div key={en.id} className="space-y-2 rounded-2xl border border-border bg-bg-card p-5">
+          <div
+            key={en.id}
+            className={`space-y-2 rounded-2xl border p-5 transition ${
+              en.entry_date === selectedDate
+                ? 'border-accent/40 bg-accent/5'
+                : 'border-border bg-bg-card'
+            }`}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <PenLine className="h-4 w-4 text-accent" />
                 <div>
                   <h3 className="text-sm font-semibold">{en.title}</h3>
                   <p className="text-[11px] text-text-secondary">
-                    {en.entry_date} · {en.mood} · Productivity {en.productivity_rating}/10
+                    {format(parseISO(en.entry_date), 'MMM d, yyyy')} · {en.mood} · Productivity{' '}
+                    {en.productivity_rating}/10
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => deleteEntry(en.id)}
-                className="rounded-lg p-1.5 text-text-secondary hover:bg-red-500/10 hover:text-red-400"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => startEdit(en)}
+                  title="Edit entry"
+                  className="rounded-lg p-1.5 text-text-secondary hover:bg-accent/10 hover:text-accent"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => deleteEntry(en.id)}
+                  title="Delete entry"
+                  className="rounded-lg p-1.5 text-text-secondary hover:bg-red-500/10 hover:text-red-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
             {en.went_well && (
               <p className="text-xs text-text-secondary">

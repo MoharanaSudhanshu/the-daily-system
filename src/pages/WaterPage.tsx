@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { format, subDays } from 'date-fns';
+import { format, parseISO, subDays } from 'date-fns';
 import { Droplets, Plus, RotateCcw, Settings2 } from 'lucide-react';
 import {
   BarChart,
@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { DateNavigator } from '@/components/ui/DateNavigator';
 
 interface WaterLog {
   id: string;
@@ -21,21 +22,27 @@ interface WaterLog {
 
 export function WaterPage() {
   const { user } = useAuth();
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [logs, setLogs] = useState<WaterLog[]>([]);
   const [targetMl, setTargetMl] = useState(3000);
   const [customMl, setCustomMl] = useState(250);
   const [editingTarget, setEditingTarget] = useState(false);
 
-  const today = format(new Date(), 'yyyy-MM-dd');
+  const isToday = selectedDate === todayStr;
 
-  const fetchData = async () => {
+  const fetchData = async (targetDate = selectedDate) => {
     if (!user) return;
-    const weekAgo = format(subDays(new Date(), 6), 'yyyy-MM-dd');
+    const anchor = parseISO(targetDate);
+    const weekAgo = format(subDays(anchor, 6), 'yyyy-MM-dd');
+
     const [logsRes, settingsRes] = await Promise.all([
       supabase
         .from('water_logs')
         .select('*')
         .gte('log_date', weekAgo)
+        .lte('log_date', targetDate)
         .order('created_at', { ascending: false }),
       supabase.from('user_settings').select('water_target_ml').eq('user_id', user.id).maybeSingle(),
     ]);
@@ -44,26 +51,31 @@ export function WaterPage() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [user]);
+    fetchData(selectedDate);
+  }, [user, selectedDate]);
 
-  const todayLogs = useMemo(() => logs.filter((l) => l.log_date === today), [logs, today]);
-  const totalToday = useMemo(
-    () => todayLogs.reduce((sum, l) => sum + l.amount_ml, 0),
-    [todayLogs]
+  const dateLogs = useMemo(
+    () => logs.filter((l) => l.log_date === selectedDate),
+    [logs, selectedDate]
   );
-  const pct = Math.min(100, Math.round((totalToday / Math.max(1, targetMl)) * 100));
+  const totalForDate = useMemo(
+    () => dateLogs.reduce((sum, l) => sum + l.amount_ml, 0),
+    [dateLogs]
+  );
+  const pct = Math.min(100, Math.round((totalForDate / Math.max(1, targetMl)) * 100));
 
   const addWater = async (amount_ml: number) => {
     if (!user || amount_ml <= 0) return;
-    await supabase.from('water_logs').insert({ user_id: user.id, log_date: today, amount_ml });
-    fetchData();
+    await supabase
+      .from('water_logs')
+      .insert({ user_id: user.id, log_date: selectedDate, amount_ml });
+    fetchData(selectedDate);
   };
 
   const undoLast = async () => {
-    if (!todayLogs.length) return;
-    await supabase.from('water_logs').delete().eq('id', todayLogs[0].id);
-    fetchData();
+    if (!dateLogs.length) return;
+    await supabase.from('water_logs').delete().eq('id', dateLogs[0].id);
+    fetchData(selectedDate);
   };
 
   const saveTarget = async () => {
@@ -75,15 +87,16 @@ export function WaterPage() {
   };
 
   const chartData = useMemo(() => {
+    const anchor = parseISO(selectedDate);
     return Array.from({ length: 7 }).map((_, i) => {
-      const d = subDays(new Date(), 6 - i);
+      const d = subDays(anchor, 6 - i);
       const iso = format(d, 'yyyy-MM-dd');
       const total = logs
         .filter((l) => l.log_date === iso)
         .reduce((sum, l) => sum + l.amount_ml, 0);
       return { day: format(d, 'EEE'), ml: total };
     });
-  }, [logs]);
+  }, [logs, selectedDate]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -94,14 +107,25 @@ export function WaterPage() {
             Stay hydrated with live daily tracking and weekly trends.
           </p>
         </div>
-        <button
-          onClick={() => setEditingTarget((e) => !e)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg-card px-3 py-2 text-xs text-text-secondary hover:text-text-primary"
-        >
-          <Settings2 className="h-3.5 w-3.5" />
-          Target: {targetMl} ml
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <DateNavigator selectedDate={selectedDate} onChange={setSelectedDate} />
+          <button
+            onClick={() => setEditingTarget((e) => !e)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg-card px-3 py-2 text-xs text-text-secondary hover:text-text-primary"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            Target: {targetMl} ml
+          </button>
+        </div>
       </div>
+
+      {!isToday && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          Editing past water logs for{' '}
+          <strong>{format(parseISO(selectedDate), 'EEEE, MMMM d, yyyy')}</strong>. Additions and
+          undo actions apply to this date.
+        </div>
+      )}
 
       {editingTarget && (
         <div className="flex items-center gap-2 rounded-2xl border border-border bg-bg-card p-4">
@@ -134,7 +158,7 @@ export function WaterPage() {
               <Droplets className="mb-1 h-6 w-6 text-[#F5F5F5] drop-shadow" />
               <span className="text-2xl font-bold text-[#F5F5F5] drop-shadow">{pct}%</span>
               <span className="text-[11px] text-[#DAD7CD] drop-shadow">
-                {totalToday} / {targetMl} ml
+                {totalForDate} / {targetMl} ml
               </span>
             </div>
           </div>
@@ -152,7 +176,7 @@ export function WaterPage() {
             ))}
             <button
               onClick={undoLast}
-              disabled={!todayLogs.length}
+              disabled={!dateLogs.length}
               className="inline-flex items-center gap-1 rounded-xl border border-border bg-bg px-3 py-2 text-xs text-text-secondary hover:text-text-primary disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -179,7 +203,9 @@ export function WaterPage() {
         </div>
 
         <div className="rounded-2xl border border-border bg-bg-card p-6">
-          <h2 className="mb-4 text-sm font-semibold">Last 7 Days (ml)</h2>
+          <h2 className="mb-4 text-sm font-semibold">
+            {isToday ? 'Last 7 Days (ml)' : `7 Days Ending ${format(parseISO(selectedDate), 'MMM d')} (ml)`}
+          </h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>

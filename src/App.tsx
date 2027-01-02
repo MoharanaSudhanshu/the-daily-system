@@ -21,7 +21,7 @@ import { FocusPage } from '@/pages/FocusPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { AchievementsPage } from '@/pages/AchievementsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
-
+import { MoneyPage } from '@/pages/MoneyPage';
 export default function App() {
   return (
     <ThemeProvider>
@@ -46,6 +46,7 @@ export default function App() {
                 <Route path="/journal" element={<JournalPage />} />
                 <Route path="/gallery" element={<GalleryPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
+                <Route path="/money" element={<MoneyPage />} />
                 <Route path="/achievements" element={<AchievementsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>

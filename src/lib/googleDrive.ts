@@ -19,6 +19,18 @@ export interface DrivePhoto {
   createdTime?: string;
 }
 
+interface DriveListResponse<T> {
+  files?: T[];
+  nextPageToken?: string;
+}
+
+interface GoogleErrorResponse {
+  error?: {
+    code?: number;
+    message?: string;
+  };
+}
+
 declare global {
   interface Window {
     google?: {
@@ -28,11 +40,51 @@ declare global {
             client_id: string;
             scope: string;
             callback: (resp: { access_token?: string; error?: string }) => void;
+            error_callback?: (err: { type?: string; message?: string }) => void;
           }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
         };
       };
     };
   }
+}
+
+function escapeDriveQuery(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+async function parseDriveError(res: Response): Promise<string> {
+  if (res.status === 401) {
+    return 'Google Drive session expired. Please reconnect.';
+  }
+  const raw = await res.text().catch(() => '');
+  if (!raw) return `Drive API error (${res.status})`;
+
+  try {
+    const parsed = JSON.parse(raw) as GoogleErrorResponse;
+    if (parsed.error?.message) {
+      return parsed.error.message;
+    }
+  } catch {
+    // Fall back to raw text when not JSON
+  }
+  return `Drive API error (${res.status}): ${raw}`;
+}
+
+async function driveFetch<T>(url: string, token: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(await parseDriveError(res));
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
 }
 
 export function requestDriveToken(clientId: string): Promise<string> {
@@ -52,40 +104,27 @@ export function requestDriveToken(clientId: string): Promise<string> {
         }
         resolve(response.access_token);
       },
+      error_callback: (err) => {
+        reject(new Error(err?.message || 'Google sign-in popup was closed or blocked.'));
+      },
     });
 
     tokenClient.requestAccessToken({ prompt: '' });
   });
 }
 
-async function driveFetch<T>(url: string, token: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(init?.headers ?? {}),
-    },
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Drive API error (${res.status}): ${errText}`);
-  }
-
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
-
 export async function getOrCreateRootFolder(token: string): Promise<string> {
   const q = encodeURIComponent(
-    `name = '${ROOT_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+    `name = '${escapeDriveQuery(ROOT_FOLDER_NAME)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
   );
-  const data = await driveFetch<{ files: DriveFolder[] }>(
-    `${DRIVE_API}/files?q=${q}&fields=files(id,name)`,
+  const data = await driveFetch<DriveListResponse<DriveFolder>>(
+    `${DRIVE_API}/files?q=${q}&fields=files(id,name)&pageSize=10`,
     token
   );
 
-  if (data.files.length > 0) return data.files[0].id;
+  if (data.files && data.files.length > 0) {
+    return data.files[0].id;
+  }
 
   const created = await driveFetch<DriveFolder>(`${DRIVE_API}/files`, token, {
     method: 'POST',
@@ -101,13 +140,22 @@ export async function getOrCreateRootFolder(token: string): Promise<string> {
 
 export async function listFolders(token: string, parentId: string): Promise<DriveFolder[]> {
   const q = encodeURIComponent(
-    `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+    `'${escapeDriveQuery(parentId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
   );
-  const data = await driveFetch<{ files: DriveFolder[] }>(
-    `${DRIVE_API}/files?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime desc`,
-    token
-  );
-  return data.files;
+  const allFolders: DriveFolder[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const data = await driveFetch<DriveListResponse<DriveFolder>>(
+      `${DRIVE_API}/files?q=${q}&fields=nextPageToken,files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100${tokenParam}`,
+      token
+    );
+    if (data.files) allFolders.push(...data.files);
+    pageToken = data.nextPageToken;
+  } while (pageToken && allFolders.length < 500);
+
+  return allFolders;
 }
 
 export async function createFolder(
@@ -115,11 +163,16 @@ export async function createFolder(
   name: string,
   parentId: string
 ): Promise<DriveFolder> {
-  return driveFetch<DriveFolder>(`${DRIVE_API}/files`, token, {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    throw new Error('Folder name cannot be empty.');
+  }
+
+  return driveFetch<DriveFolder>(`${DRIVE_API}/files?fields=id,name,createdTime`, token, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      name,
+      name: cleanName,
       mimeType: 'application/vnd.google-apps.folder',
       parents: [parentId],
     }),
@@ -128,13 +181,22 @@ export async function createFolder(
 
 export async function listPhotos(token: string, folderId: string): Promise<DrivePhoto[]> {
   const q = encodeURIComponent(
-    `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`
+    `'${escapeDriveQuery(folderId)}' in parents and mimeType contains 'image/' and trashed = false`
   );
-  const data = await driveFetch<{ files: DrivePhoto[] }>(
-    `${DRIVE_API}/files?q=${q}&fields=files(id,name,mimeType,thumbnailLink,webContentLink,webViewLink,createdTime)&orderBy=createdTime desc&pageSize=100`,
-    token
-  );
-  return data.files;
+  const allPhotos: DrivePhoto[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const data = await driveFetch<DriveListResponse<DrivePhoto>>(
+      `${DRIVE_API}/files?q=${q}&fields=nextPageToken,files(id,name,mimeType,thumbnailLink,webContentLink,webViewLink,createdTime)&orderBy=createdTime desc&pageSize=100${tokenParam}`,
+      token
+    );
+    if (data.files) allPhotos.push(...data.files);
+    pageToken = data.nextPageToken;
+  } while (pageToken && allPhotos.length < 1000);
+
+  return allPhotos;
 }
 
 export async function uploadPhoto(
@@ -144,6 +206,7 @@ export async function uploadPhoto(
 ): Promise<DrivePhoto> {
   const metadata = {
     name: file.name,
+    mimeType: file.type || 'application/octet-stream',
     parents: [folderId],
   };
 
@@ -162,16 +225,26 @@ export async function uploadPhoto(
 }
 
 export async function deleteDriveFile(token: string, fileId: string): Promise<void> {
-  await driveFetch<void>(`${DRIVE_API}/files/${fileId}`, token, {
+  await driveFetch<void>(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, token, {
     method: 'DELETE',
   });
 }
 
-export async function fetchPhotoBlobUrl(token: string, fileId: string): Promise<string> {
-  const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error('Failed to load full image');
+export async function fetchPhotoBlobUrl(
+  token: string,
+  fileId: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await fetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseDriveError(res));
+  }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }

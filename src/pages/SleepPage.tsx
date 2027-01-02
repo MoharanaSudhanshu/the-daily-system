@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { format, subDays } from 'date-fns';
-import { Moon, Plus } from 'lucide-react';
+import { format, parseISO, subDays } from 'date-fns';
+import { Moon, Plus, Pencil } from 'lucide-react';
 import {
   AreaChart,
   Area,
@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { DateNavigator } from '@/components/ui/DateNavigator';
 
 interface SleepLog {
   id: string;
@@ -22,27 +23,49 @@ interface SleepLog {
 
 export function SleepPage() {
   const { user } = useAuth();
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [logs, setLogs] = useState<SleepLog[]>([]);
   const [form, setForm] = useState({
-    log_date: format(new Date(), 'yyyy-MM-dd'),
     duration_hours: 7.5,
     quality: 4,
     notes: '',
   });
 
-  const fetchLogs = async () => {
+  const isToday = selectedDate === todayStr;
+
+  const fetchLogs = async (targetDate = selectedDate) => {
     if (!user) return;
     const { data } = await supabase
       .from('sleep_logs')
       .select('*')
+      .lte('log_date', targetDate)
       .order('log_date', { ascending: false })
       .limit(14);
-    if (data) setLogs(data as SleepLog[]);
+    if (data) {
+      const typed = data as SleepLog[];
+      setLogs(typed);
+      const existing = typed.find((l) => l.log_date === targetDate);
+      if (existing) {
+        setForm({
+          duration_hours: Number(existing.duration_hours),
+          quality: Number(existing.quality ?? 4),
+          notes: existing.notes ?? '',
+        });
+      } else {
+        setForm({
+          duration_hours: 7.5,
+          quality: 4,
+          notes: '',
+        });
+      }
+    }
   };
 
   useEffect(() => {
-    fetchLogs();
-  }, [user]);
+    fetchLogs(selectedDate);
+  }, [user, selectedDate]);
 
   const saveSleep = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,42 +73,49 @@ export function SleepPage() {
     await supabase.from('sleep_logs').upsert(
       {
         user_id: user.id,
-        log_date: form.log_date,
+        log_date: selectedDate,
         duration_hours: Number(form.duration_hours),
         quality: Number(form.quality),
         notes: form.notes.trim() || null,
       },
       { onConflict: 'user_id,log_date' }
     );
-    setForm({ ...form, notes: '' });
-    fetchLogs();
+    fetchLogs(selectedDate);
   };
 
   const chartData = useMemo(() => {
+    const anchor = parseISO(selectedDate);
     return Array.from({ length: 7 }).map((_, i) => {
-      const d = subDays(new Date(), 6 - i);
+      const d = subDays(anchor, 6 - i);
       const iso = format(d, 'yyyy-MM-dd');
       const match = logs.find((l) => l.log_date === iso);
       return { day: format(d, 'EEE'), hours: match ? Number(match.duration_hours) : 0 };
     });
-  }, [logs]);
+  }, [logs, selectedDate]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Sleep Tracker</h1>
-        <p className="text-sm text-text-secondary">
-          Monitor nightly duration, sleep quality, and weekly recovery trends.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Sleep Tracker</h1>
+          <p className="text-sm text-text-secondary">
+            Monitor nightly duration, sleep quality, and weekly recovery trends.
+          </p>
+        </div>
+        <DateNavigator selectedDate={selectedDate} onChange={setSelectedDate} />
       </div>
 
-      <form onSubmit={saveSleep} className="grid gap-3 rounded-2xl border border-border bg-bg-card p-5 sm:grid-cols-4">
-        <input
-          type="date"
-          value={form.log_date}
-          onChange={(e) => setForm({ ...form, log_date: e.target.value })}
-          className="rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-        />
+      {!isToday && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          Editing sleep log for{' '}
+          <strong>{format(parseISO(selectedDate), 'EEEE, MMMM d, yyyy')}</strong>.
+        </div>
+      )}
+
+      <form
+        onSubmit={saveSleep}
+        className="grid gap-3 rounded-2xl border border-border bg-bg-card p-5 sm:grid-cols-4"
+      >
         <input
           type="number"
           step="0.25"
@@ -107,6 +137,13 @@ export function SleepPage() {
             </option>
           ))}
         </select>
+        <input
+          type="text"
+          value={form.notes}
+          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+          placeholder="Notes (optional)"
+          className="rounded-xl border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
+        />
         <button
           type="submit"
           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent-forest px-4 py-2 text-sm font-medium text-[#F5F5F5] hover:bg-accent-sage"
@@ -119,7 +156,11 @@ export function SleepPage() {
       <div className="rounded-2xl border border-border bg-bg-card p-6">
         <div className="mb-4 flex items-center gap-2">
           <Moon className="h-4 w-4 text-accent" />
-          <h2 className="text-sm font-semibold">7-Day Sleep Trend (hours)</h2>
+          <h2 className="text-sm font-semibold">
+            {isToday
+              ? '7-Day Sleep Trend (hours)'
+              : `7-Day Sleep Trend Ending ${format(parseISO(selectedDate), 'MMM d')} (hours)`}
+          </h2>
         </div>
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
@@ -146,6 +187,38 @@ export function SleepPage() {
           </ResponsiveContainer>
         </div>
       </div>
+
+      {logs.length > 0 && (
+        <div className="rounded-2xl border border-border bg-bg-card p-5">
+          <h2 className="mb-3 text-sm font-semibold">Recent Sleep Logs</h2>
+          <div className="space-y-2">
+            {logs.slice(0, 7).map((log) => (
+              <div
+                key={log.id}
+                className="flex items-center justify-between rounded-xl border border-border bg-bg/60 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-text-primary">
+                    {format(parseISO(log.log_date), 'MMM d, yyyy')}
+                  </span>
+                  <span className="text-text-secondary">
+                    {Number(log.duration_hours)} hrs · Quality {log.quality ?? '-'}/5
+                  </span>
+                  {log.notes && <span className="text-text-secondary/80 italic">&ldquo;{log.notes}&rdquo;</span>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate(log.log_date)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-accent hover:bg-accent/10"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
