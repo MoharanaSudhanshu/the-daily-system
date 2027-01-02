@@ -150,7 +150,7 @@ export function RoutinePage() {
     setSelectedId((prev) => {
       if (prev && list.some((r) => r.id === prev)) return prev;
       // Default to the first routine active today, or the first routine overall
-      const activeToday = list.find((r) => r.active_weekdays.includes(todayWeekday));
+      const activeToday = list.find((r) => r.active_weekdays?.includes(todayWeekday));
       return activeToday?.id ?? list[0]?.id ?? null;
     });
     if (aRes.data) setActivities(aRes.data as RoutineActivity[]);
@@ -245,10 +245,11 @@ export function RoutinePage() {
   };
 
   const toggleWeekday = async (routine: Routine, day: number) => {
-    const exists = routine.active_weekdays.includes(day);
+    const activeWeekdays = routine.active_weekdays ?? [];
+    const exists = activeWeekdays.includes(day);
     const next = exists
-      ? routine.active_weekdays.filter((d) => d !== day)
-      : [...routine.active_weekdays, day];
+      ? activeWeekdays.filter((d) => d !== day)
+      : [...activeWeekdays, day];
 
     // Optimistic UI update
     setRoutines((prev) => prev.map((r) => (r.id === routine.id ? { ...r, active_weekdays: next } : r)));
@@ -376,7 +377,7 @@ export function RoutinePage() {
     [activities, selectedId]
   );
 
-  const isActiveToday = activeRoutine?.active_weekdays.includes(todayWeekday) ?? false;
+  const isActiveToday = activeRoutine?.active_weekdays?.includes(todayWeekday) ?? false;
 
   const totalScheduledMins = useMemo(
     () =>
@@ -476,7 +477,7 @@ export function RoutinePage() {
         <div className="flex flex-wrap items-center gap-2">
           {routines.map((r) => {
             const active = selectedId === r.id;
-            const runsToday = r.active_weekdays.includes(todayWeekday);
+            const runsToday = r.active_weekdays?.includes(todayWeekday) ?? false;
             return (
               <button
                 key={r.id}
@@ -557,7 +558,7 @@ export function RoutinePage() {
 
               <div className="flex flex-wrap gap-1.5">
                 {WEEKDAYS.map((d) => {
-                  const selected = activeRoutine.active_weekdays.includes(d.value);
+                  const selected = (activeRoutine.active_weekdays ?? []).includes(d.value);
                   return (
                     <button
                       key={d.value}
